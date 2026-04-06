@@ -10,7 +10,6 @@
 #define TABLE_SIZE 10007
 #define MAX_TOTAL_SHINGLES 100000 
 
-/* ================= DATA STRUCTURES ================= */
 
 typedef struct ShingleNode {
     unsigned long hash;
@@ -23,12 +22,11 @@ typedef struct Document {
     int shingle_count;
 } Document;
 
-/* ================= UTILITY ================= */
 
 void clean_word(char *word) {
     char tmp[MAX_WORD];
     int j = 0;
-    // Keep only alphabetic characters and lowercase them
+
     for (int i = 0; word[i] && j < MAX_WORD - 1; i++) {
         if (isalpha((unsigned char)word[i]))
             tmp[j++] = tolower(word[i]);
@@ -44,26 +42,21 @@ unsigned long hash_string(const char *s) {
     return h;
 }
 
-/* ================= SHINGLE STORAGE ================= */
 
 void add_shingle(Document *doc, unsigned long hash, const char *text) {
-    // Safety check for maximum shingles to prevent infinite memory growth
     if (doc->shingle_count >= MAX_TOTAL_SHINGLES)
         return;
 
     unsigned idx = hash % TABLE_SIZE;
     ShingleNode *p = doc->table[idx];
 
-    // Check for duplicates in this bucket
     while (p) {
         if (p->hash == hash && strcmp(p->text, text) == 0)
             return;
         p = p->next;
     }
-
-    // Allocate node on heap
     ShingleNode *n = (ShingleNode *)malloc(sizeof(ShingleNode));
-    if (!n) return; // Allocation failed (Out of Memory)
+    if (!n) return; 
 
     n->hash = hash;
     strncpy(n->text, text, MAX_SHINGLE - 1);
@@ -74,7 +67,6 @@ void add_shingle(Document *doc, unsigned long hash, const char *text) {
     doc->shingle_count++;
 }
 
-/* ================= TEXT PROCESSING (STREAM BASED) ================= */
 
 void process_text(const char *input, Document *doc) {
     char window[K][MAX_WORD];
@@ -85,37 +77,29 @@ void process_text(const char *input, Document *doc) {
 
     const char *p = input;
 
-    // Iterate through the input string character by character
-    // This avoids "Line too long" errors completely.
+    
     while (1) {
         char c = *p;
-        // Split on whitespace or null terminator
         int is_split = isspace((unsigned char)c) || c == '\0';
         
         if (!is_split) {
-            // Accumulate characters if buffer allows
             if (cw_len < MAX_WORD - 1) {
                 current_word[cw_len++] = c;
             }
-            // If word is longer than MAX_WORD, we just ignore extra chars
+ 
         } else {
-            // End of a word found
             if (cw_len > 0) {
                 current_word[cw_len] = '\0';
                 clean_word(current_word);
 
-                // Only process if word is not empty after cleaning
                 if (current_word[0] != '\0') {
-                    // Sliding Window Logic
                     if (w_count < K) {
                         strcpy(window[w_count++], current_word);
                     } else {
-                        // Shift window left
                         for(int i=1; i<K; i++) strcpy(window[i-1], window[i]);
                         strcpy(window[K-1], current_word);
                     }
 
-                    // If we have K words, create a shingle
                     if (w_count == K) {
                         char shingle[MAX_SHINGLE] = "";
                         for(int i=0; i<K; i++) {
@@ -128,7 +112,7 @@ void process_text(const char *input, Document *doc) {
                         add_shingle(doc, h, shingle);
                     }
                 }
-                cw_len = 0; // Reset for next word
+                cw_len = 0; 
             }
         }
         
@@ -136,8 +120,6 @@ void process_text(const char *input, Document *doc) {
         p++;
     }
 }
-
-/* ================= JACCARD ================= */
 
 int count_bucket_intersection(ShingleNode *a, ShingleNode *b) {
     int count = 0;
@@ -164,7 +146,6 @@ double jaccard_similarity(Document *A, Document *B) {
         for (ShingleNode *p = a; p; p = p->next) countA++;
         for (ShingleNode *q = b; q; q = q->next) countB++;
 
-        // Count intersection
         if (a && b)
             intersection += count_bucket_intersection(a, b);
     }
@@ -172,8 +153,6 @@ double jaccard_similarity(Document *A, Document *B) {
     int uni = countA + countB - intersection;
     return uni ? (double)intersection / uni : 0.0;
 }
-
-/* ================= CLEANUP ================= */
 
 void free_document(Document *doc) {
     if (!doc) return;
@@ -185,23 +164,20 @@ void free_document(Document *doc) {
             free(tmp);
         }
     }
-    free(doc); // Free the struct itself
+    free(doc); 
 }
 
-/* ================= WASM ENTRY ================= */
+
 
 EMSCRIPTEN_KEEPALIVE
 double plagiarism_score(const char *textA, const char *textB) {
-    // Allocate Documents on the HEAP, not the STACK.
-    // This prevents "Stack Overflow" / "Out of Bounds" on the main stack.
     Document *A = (Document *)calloc(1, sizeof(Document));
     Document *B = (Document *)calloc(1, sizeof(Document));
 
     if (!A || !B) {
-        // Emergency cleanup if allocation fails
         if(A) free(A);
         if(B) free(B);
-        return -1.0; // Indicate error
+        return -1.0;
     }
 
     process_text(textA, A);
